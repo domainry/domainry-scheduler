@@ -18,6 +18,7 @@ import (
 	httpexecutor "github.com/domainry/domainry-scheduler/internal/adapter/http"
 	application "github.com/domainry/domainry-scheduler/internal/application/scheduler"
 	schedulerstore "github.com/domainry/domainry-scheduler/internal/infrastructure/persistence/database"
+	schedulermonitoring "github.com/domainry/domainry-scheduler/internal/monitoring"
 	modulehttp "github.com/domainry/domainry-scheduler/internal/transport/http/module"
 )
 
@@ -108,6 +109,16 @@ func open(ctx context.Context, applicationRef schedulersdk.ApplicationRef, host 
 	ownerCtx, cancel := context.WithCancel(ctx)
 	directHTTP := httpexecutor.New(host.HTTPConnections(), nil)
 	service := application.NewService(ownerCtx, cancel, applicationRef, host, directHTTP, runs, definitions, mode)
+	topology := "module"
+	if mode == schedulersdk.DeploymentModeSaaS {
+		topology = "saas"
+	}
+	monitoringProvider, err := schedulermonitoring.NewProvider(schedulermonitoring.Sources{Persistence: runs, Runtime: service.MonitoringRuntimeSnapshot}, topology)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	service.SetMonitoringProvider(monitoringProvider)
 	service.SetScheduledPlanRepository(plans)
 	if mode == schedulersdk.DeploymentModeModule {
 		commandReceipts, err := schedulerstore.NewCommandReceiptStore(operationKernel, applicationRef.RuntimeID)

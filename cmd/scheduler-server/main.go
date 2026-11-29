@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -21,6 +22,11 @@ import (
 	"github.com/domainry/domainry-foundation/logging"
 	"github.com/domainry/domainry-foundation/processhost"
 	"github.com/domainry/domainry-foundation/telemetry"
+	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
+	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
+	monitoringopenmetrics "github.com/domainry/domainry-monitoring-sdk/openmetrics"
+	monitoringtargethttp "github.com/domainry/domainry-monitoring-sdk/targethttp"
 	ormsqlite "github.com/domainry/domainry-orm/sqlite"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
 	"github.com/domainry/domainry-scheduler-sdk/dispatchgateway"
@@ -68,16 +74,37 @@ func run() (runErr error) {
 		return err
 	}
 	startupFailure = logging.Failure{Stage: "module_assembly"}
+	application := schedulersdk.ApplicationRef{RuntimeID: config.runtimeID}
 	service, err := saasassembly.NewDatabaseService(saasassembly.DatabaseServiceOptions{
 		Context: ctx, Database: database, Driver: config.storeDriver, Schema: config.databaseSchema,
 		WorkerID: config.workerID, Worker: schedulersdk.WorkerConfig{Enabled: true, PollInterval: config.workerPollInterval, BatchSize: config.workerBatchSize, MaxPendingTriggers: config.maxPendingTriggers, DispatchTimeout: config.dispatchTimeout},
-		Applications: []schedulersdk.ApplicationRef{{RuntimeID: config.runtimeID}},
+		Applications: []schedulersdk.ApplicationRef{application},
 		Downstreams:  schedulersdkadapter.RemoteDownstreams(gateway),
 	})
 	if err != nil {
 		return err
 	}
 	defer service.Shutdown(context.Background())
+	monitoringProvider, err := service.MonitoringProvider(ctx, application)
+	if err != nil {
+		return err
+	}
+	monitoringHost := standaloneMonitoringHost{
+		identity: monitoringcontract.Identity{ServiceName: "domainry-scheduler", ServiceVersion: strings.TrimSpace(os.Getenv("DOMAINRY_SERVICE_VERSION"))},
+		provider: monitoringProvider,
+	}
+	if monitoringHost.identity.ServiceVersion == "" {
+		monitoringHost.identity.ServiceVersion = "dev"
+	}
+	if err = observability.RegisterMetricsProvider(processhost.MetricsProviderFunc(func(metricsCtx context.Context, writer io.Writer) error {
+		return monitoringopenmetrics.WriteHost(metricsCtx, writer, config.runtimeID, monitoringHost)
+	})); err != nil {
+		return err
+	}
+	monitoringTarget, err := monitoringtargethttp.New(monitoringtargethttp.Config{Application: monitoringsdk.ApplicationRef{RuntimeID: config.runtimeID}, Host: monitoringHost, Token: config.operationsAccessToken})
+	if err != nil {
+		return err
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /live", func(response http.ResponseWriter, _ *http.Request) { response.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /ready", func(response http.ResponseWriter, _ *http.Request) { response.WriteHeader(http.StatusNoContent) })
@@ -88,7 +115,7 @@ func run() (runErr error) {
 	}
 	mux.Handle("/", schedulerHandler)
 	httpServer := &http.Server{
-		Addr: config.httpAddress, Handler: observability.Handler("public", mux), ReadHeaderTimeout: 5 * time.Second,
+		Addr: config.httpAddress, Handler: schedulerHTTPHandler(mux, monitoringTarget.Routes(), observability), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 	startupFailure = logging.Failure{Stage: "listener_bind", Dependency: "public_listener"}
@@ -124,6 +151,7 @@ func newDispatchGateway(config configuration) (*dispatchgateway.Remote, error) {
 type configuration struct {
 	httpAddress, sqlDriver, storeDriver, databaseDSN, databaseSchema        string
 	workerID, runtimeID, bearerToken, runtimeEndpoint, runtimeSigningSecret string
+	operationsAccessToken                                                   string
 	databaseMaxOpen, databaseMaxIdle, workerBatchSize, maxPendingTriggers   int
 	databaseConnLifetime, databaseLockTimeout, workerPollInterval           time.Duration
 	gatewayTimeout, dispatchTimeout                                         time.Duration
@@ -136,7 +164,8 @@ func configurationFromEnvironment() (configuration, error) {
 		databaseDSN: strings.TrimSpace(os.Getenv("SCHEDULER_DATABASE_DSN")), databaseSchema: strings.TrimSpace(os.Getenv("SCHEDULER_DATABASE_SCHEMA")),
 		workerID: strings.TrimSpace(os.Getenv("SCHEDULER_WORKER_ID")), runtimeID: strings.TrimSpace(os.Getenv("SCHEDULER_RUNTIME_ID")), bearerToken: strings.TrimSpace(os.Getenv("SCHEDULER_SAAS_TOKEN")),
 		runtimeEndpoint: strings.TrimSpace(os.Getenv("SCHEDULER_RUNTIME_ENDPOINT")), runtimeSigningSecret: strings.TrimSpace(os.Getenv("SCHEDULER_RUNTIME_SIGNING_SECRET")),
-		databaseMaxOpen: 20, databaseMaxIdle: 10, databaseConnLifetime: 30 * time.Minute, databaseLockTimeout: 5 * time.Second,
+		operationsAccessToken: strings.TrimSpace(os.Getenv("SCHEDULER_OPERATIONS_ACCESS_TOKEN")),
+		databaseMaxOpen:       20, databaseMaxIdle: 10, databaseConnLifetime: 30 * time.Minute, databaseLockTimeout: 5 * time.Second,
 		workerPollInterval: time.Second, workerBatchSize: 100, maxPendingTriggers: 10_000, gatewayTimeout: 10 * time.Second, dispatchTimeout: 5 * time.Minute, gatewayAttempts: 3,
 	}
 	switch strings.ToLower(env("SCHEDULER_DATABASE_DRIVER", "sqlite")) {
@@ -173,10 +202,41 @@ func configurationFromEnvironment() (configuration, error) {
 		}
 		value.dispatchTimeout = parsed
 	}
-	if value.databaseDSN == "" || value.workerID == "" || value.runtimeID == "" || value.bearerToken == "" || value.runtimeEndpoint == "" || value.runtimeSigningSecret == "" {
-		return configuration{}, fmt.Errorf("Scheduler SaaS database, worker, Runtime identity, bearer token and Runtime callback configuration are required")
+	if value.databaseDSN == "" || value.workerID == "" || value.runtimeID == "" || value.bearerToken == "" || value.runtimeEndpoint == "" || value.runtimeSigningSecret == "" || value.operationsAccessToken == "" {
+		return configuration{}, fmt.Errorf("Scheduler SaaS database, worker, Runtime identity, bearer token, Runtime callback and operations access configuration are required")
 	}
 	return value, nil
+}
+
+type standaloneMonitoringHost struct {
+	identity monitoringcontract.Identity
+	provider monitoringmodulehost.Provider
+}
+
+func (host standaloneMonitoringHost) Identity() monitoringcontract.Identity { return host.identity }
+func (host standaloneMonitoringHost) Providers() []monitoringmodulehost.Provider {
+	return []monitoringmodulehost.Provider{host.provider}
+}
+
+func schedulerHTTPHandler(public, operations http.Handler, observability *processhost.Host) http.Handler {
+	if public == nil {
+		public = http.NotFoundHandler()
+	}
+	if operations == nil {
+		operations = http.NotFoundHandler()
+	}
+	if observability != nil {
+		public = observability.Handler("public", public)
+		operations = observability.Handler("ops", operations)
+	}
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/metrics", monitoringsdk.InternalDescriptorPath, monitoringsdk.InternalSnapshotPath:
+			operations.ServeHTTP(response, request)
+		default:
+			public.ServeHTTP(response, request)
+		}
+	})
 }
 
 func openOwnedDatabase(ctx context.Context, config configuration) (*sql.DB, error) {

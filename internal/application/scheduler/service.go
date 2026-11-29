@@ -44,6 +44,7 @@ type Service struct {
 	closed               bool
 	now                  func() time.Time
 	httpAdapters         []modulehttp.Adapter
+	monitoring           *serviceMonitoring
 }
 
 type fencedDefinitionSnapshotProjector interface {
@@ -63,7 +64,7 @@ func NewService(ctx context.Context, cancel context.CancelFunc, application sche
 			logging.RecordFailure(ctx, "scheduler_backlog_limit_configure_failed", err, logging.Failure{Stage: "backlog_configure", Dependency: "run_store"})
 		}
 	}
-	return &Service{application: application, host: host, directHTTP: directHTTP, runs: runs, definitionRepository: definitions, mode: mode, ctx: ctx, cancel: cancel, definitions: map[string]schedulersdk.Definition{}, leaseTTL: defaults.LeaseTTL, dispatchTimeout: defaults.DispatchTimeout, now: time.Now}
+	return &Service{application: application, host: host, directHTTP: directHTTP, runs: runs, definitionRepository: definitions, mode: mode, ctx: ctx, cancel: cancel, definitions: map[string]schedulersdk.Definition{}, leaseTTL: defaults.LeaseTTL, dispatchTimeout: defaults.DispatchTimeout, now: time.Now, monitoring: newServiceMonitoring()}
 }
 
 func (b *Service) Descriptor() schedulersdk.Descriptor {
@@ -385,21 +386,21 @@ func (b *Service) dispatchClaimed(ctx context.Context, run schedulersdk.Run, def
 	}
 	var receipt schedulersdk.DownstreamReceipt
 	var err error
+	dispatchStarted := time.Now()
 	if run.Trigger.Target.Type == "http" && strings.EqualFold(strings.TrimSpace(run.Trigger.Target.DispatchMode), "direct") {
 		receipt, err = b.directHTTP.Dispatch(workCtx, run.Trigger)
 	} else {
 		receipt, err = b.host.Dispatcher().Dispatch(workCtx, run.Trigger)
 	}
+	if err == nil && strings.TrimSpace(receipt.ID) == "" {
+		err = fmt.Errorf("downstream owner returned no durable receipt")
+	}
+	b.monitoring.recordExecutor(time.Now().UTC(), time.Since(dispatchStarted), err)
 	leaseErr := stopHeartbeat()
 	if leaseErr != nil {
 		return leaseErr
 	}
 	if err != nil {
-		failErr := b.runs.Fail(ctx, run, err, domainservice.NextRetry(definition.Policy, run.Trigger.Attempt, time.Now().UTC()))
-		return errors.Join(err, failErr)
-	}
-	if strings.TrimSpace(receipt.ID) == "" {
-		err = fmt.Errorf("downstream owner returned no durable receipt")
 		failErr := b.runs.Fail(ctx, run, err, domainservice.NextRetry(definition.Policy, run.Trigger.Attempt, time.Now().UTC()))
 		return errors.Join(err, failErr)
 	}
@@ -495,7 +496,9 @@ func (b *Service) Start(ctx context.Context, config schedulersdk.WorkerConfig) <
 var _ schedulersdk.TriggerBacklogProvider = (*Service)(nil)
 
 func (b *Service) runWorker(ctx context.Context, cancel context.CancelFunc, stopOwnerCancellation func() bool, config schedulersdk.WorkerConfig, done chan struct{}) {
+	b.monitoring.workerRunning.Store(true)
 	defer func() {
+		b.monitoring.workerRunning.Store(false)
 		stopOwnerCancellation()
 		cancel()
 		b.lifecycleMu.Lock()

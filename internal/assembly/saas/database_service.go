@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
 	"github.com/domainry/domainry-scheduler-sdk/modulehost"
 	schedulerpersistence "github.com/domainry/domainry-scheduler-sdk/persistence"
@@ -68,6 +69,10 @@ type definitionSnapshotHydrator interface {
 
 type definitionRepositoryOwner interface {
 	DefinitionRepository() schedulerpersistence.DefinitionRepository
+}
+
+type monitoringProviderOwner interface {
+	MonitoringProvider() monitoringmodulehost.Provider
 }
 
 type databaseApplicationHost struct {
@@ -367,6 +372,18 @@ func (s *DatabaseService) binding(ctx context.Context, ref schedulersdk.Applicat
 		return nil, err
 	}
 	return app.binding, nil
+}
+
+func (s *DatabaseService) MonitoringProvider(ctx context.Context, ref schedulersdk.ApplicationRef) (monitoringmodulehost.Provider, error) {
+	binding, err := s.binding(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	owner, ok := binding.(monitoringProviderOwner)
+	if !ok || owner.MonitoringProvider() == nil {
+		return nil, fmt.Errorf("Scheduler monitoring provider is unavailable")
+	}
+	return owner.MonitoringProvider(), nil
 }
 
 func (s *DatabaseService) Run(ctx context.Context, ref schedulersdk.ApplicationRef, id string) (schedulersdk.Run, error) {

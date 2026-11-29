@@ -59,6 +59,7 @@ The standalone server uses:
 - `SCHEDULER_DATABASE_SCHEMA`
 - `SCHEDULER_WORKER_ID`
 - `SCHEDULER_RUNTIME_ID` (the sole Runtime identity bound to this process token)
+- `SCHEDULER_OPERATIONS_ACCESS_TOKEN` (required bearer token for the internal Monitoring v2 descriptor/snapshot routes)
 - `SCHEDULER_WORKER_BATCH_SIZE` (default `100`)
 - `SCHEDULER_MAX_PENDING_TRIGGERS` (default `10000`, maximum `1000000`)
 - `SCHEDULER_DISPATCH_TIMEOUT` (default `5m`, maximum `30m`)
@@ -124,6 +125,23 @@ Run history and dead-letter queues stay Scheduler-owned in both deployment
 topologies. Runtime operations consoles query them through the SDK `Binding`;
 Runtime only authorizes and projects the response and never mirrors the rows as
 business records.
+
+## Monitoring
+
+Scheduler owns one typed Monitoring provider in both Module and SaaS server
+topologies. `scheduler.pending_limit` reads the exact `leased + retrying`
+admission count and configured limit used by trigger claims. The worker loop
+dispatches synchronously, so `scheduler.worker_slots` deliberately reports one
+local slot and the live lease owned by this process; `SCHEDULER_WORKER_BATCH_SIZE`
+is a scan bound, not executable concurrency.
+
+`scheduler.run` contains retrying runs, expired leases and unresolved
+dead-letter recovery work, with oldest age plus five-minute arrival/completion
+rates. `scheduler.executor` uses actual downstream dispatch outcomes and
+latency, while `scheduler.run_completion` uses durable five-minute succeeded
+and `failed_at` terminal outcomes. The standalone process exposes these values
+through its existing listener at `/metrics` and bearer-protected Monitoring v2
+descriptor/snapshot routes; it does not start a second operations server.
 
 ## Repository layout
 
