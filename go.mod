@@ -5,11 +5,13 @@ go 1.26.0
 require (
 	github.com/domainry/domainry-foundation v0.2.32
 	github.com/domainry/domainry-metadata-sdk v0.1.21
-	github.com/domainry/domainry-monitoring-sdk v0.2.2
+	github.com/domainry/domainry-monitoring-sdk v0.2.3
 	github.com/domainry/domainry-orm v0.1.34
 	github.com/domainry/domainry-scheduler-sdk v0.1.29
 	github.com/go-sql-driver/mysql v1.10.0
 	github.com/jackc/pgx/v5 v5.10.0
+	go.opentelemetry.io/otel v1.45.0
+	go.opentelemetry.io/otel/trace v1.45.0
 	modernc.org/sqlite v1.57.0
 )
 
@@ -30,12 +32,10 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
-	go.opentelemetry.io/otel v1.45.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.45.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.45.0 // indirect
 	go.opentelemetry.io/otel/metric v1.45.0 // indirect
 	go.opentelemetry.io/otel/sdk v1.45.0 // indirect
-	go.opentelemetry.io/otel/trace v1.45.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.27.1 // indirect

@@ -354,11 +354,13 @@ func (b *Service) Reschedule(ctx context.Context, key string, nextRunAt time.Tim
 }
 
 func (b *Service) dispatch(ctx context.Context, item modulehost.DueTrigger) error {
-	run, claimed, err := b.runs.Claim(ctx, item, b.currentLeaseTTL())
+	claimCtx, claimSpan := startSchedulerClaimTrace(ctx)
+	run, claimed, err := b.runs.Claim(claimCtx, item, b.currentLeaseTTL())
+	finishSchedulerClaimTrace(claimSpan, run, claimed, err)
 	if err != nil || !claimed {
 		return err
 	}
-	return b.dispatchClaimed(ctx, run, item.Definition)
+	return b.dispatchClaimed(claimCtx, run, item.Definition)
 }
 
 func (b *Service) dispatchClaimed(ctx context.Context, run schedulersdk.Run, definition schedulersdk.Definition) error {
@@ -384,8 +386,11 @@ func (b *Service) dispatchClaimed(ctx context.Context, run schedulersdk.Run, def
 			return nil
 		})
 	}
+	workCtx, runSpan, run := startSchedulerRunTrace(workCtx, run)
 	var receipt schedulersdk.DownstreamReceipt
 	var err error
+	var traceErr error
+	defer func() { finishSchedulerRunTrace(runSpan, receipt, traceErr) }()
 	dispatchStarted := time.Now()
 	if run.Trigger.Target.Type == "http" && strings.EqualFold(strings.TrimSpace(run.Trigger.Target.DispatchMode), "direct") {
 		receipt, err = b.directHTTP.Dispatch(workCtx, run.Trigger)
@@ -398,13 +403,16 @@ func (b *Service) dispatchClaimed(ctx context.Context, run schedulersdk.Run, def
 	b.monitoring.recordExecutor(time.Now().UTC(), time.Since(dispatchStarted), err)
 	leaseErr := stopHeartbeat()
 	if leaseErr != nil {
+		traceErr = leaseErr
 		return leaseErr
 	}
 	if err != nil {
 		failErr := b.runs.Fail(ctx, run, err, domainservice.NextRetry(definition.Policy, run.Trigger.Attempt, time.Now().UTC()))
-		return errors.Join(err, failErr)
+		traceErr = errors.Join(err, failErr)
+		return traceErr
 	}
-	return b.runs.Accept(ctx, run, receipt)
+	traceErr = b.runs.Accept(ctx, run, receipt)
+	return traceErr
 }
 
 func (b *Service) currentLeaseTTL() time.Duration {

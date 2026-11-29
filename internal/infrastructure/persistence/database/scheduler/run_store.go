@@ -12,6 +12,7 @@ import (
 
 	"github.com/domainry/domainry-foundation/entityid"
 	"github.com/domainry/domainry-foundation/requestcontext"
+	"github.com/domainry/domainry-foundation/telemetry"
 	sharedworkerscope "github.com/domainry/domainry-foundation/workerscope"
 	"github.com/domainry/domainry-orm/query"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
@@ -459,6 +460,7 @@ func (s *Store) Claim(ctx context.Context, due modulehost.DueTrigger, ttl time.D
 	if err != nil {
 		return schedulersdk.Run{}, false, err
 	}
+	due.Metadata = schedulerDurableMetadata(requestcontext.WithOwnerExecutionID(ctx, id), due.Metadata)
 	target, _ := json.Marshal(due.Definition.Target)
 	windowKey := due.ScheduledFor.UTC().Format(time.RFC3339)
 	insert, args, err := query.NewInsertBuilder(s.dialect, "_scheduler_runs").Columns("run_id", "runtime_id", "definition_key", "definition_revision", "scheduled_for", "window_key", "target_json", "metadata_json", "status", "attempt", "lease_owner", "lease_expires_at", "fencing_token", "created_at", "updated_at").Values(id, s.runtimeID, due.Definition.Key, due.Definition.Revision, formatTime(due.ScheduledFor), windowKey, string(target), nullable(string(due.Metadata)), "leased", 1, s.workerID, formatTime(now.Add(ttl)), int64(1), formatTime(now), formatTime(now)).Build()
@@ -522,6 +524,26 @@ func (s *Store) Claim(ctx context.Context, due modulehost.DueTrigger, ttl time.D
 	}
 	run, err := s.get(ctx, id)
 	return run, err == nil, err
+}
+
+// schedulerDurableMetadata persists only the Foundation-owned async Trace
+// link next to the existing Scheduler metadata. The link is added only when
+// the producer context contains a valid span and it never overwrites a link
+// that was already persisted for an earlier attempt.
+func schedulerDurableMetadata(ctx context.Context, raw json.RawMessage) json.RawMessage {
+	payload := map[string]any{}
+	if len(raw) > 0 && json.Unmarshal(raw, &payload) != nil {
+		return append(json.RawMessage(nil), raw...)
+	}
+	payload = telemetry.EnsureAsyncPayload(ctx, payload)
+	if len(payload) == 0 {
+		return append(json.RawMessage(nil), raw...)
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return append(json.RawMessage(nil), raw...)
+	}
+	return encoded
 }
 
 func (s *Store) runIDForWindow(ctx context.Context, source modulehost.Queryer, definitionKey string, scheduledFor time.Time) (string, error) {

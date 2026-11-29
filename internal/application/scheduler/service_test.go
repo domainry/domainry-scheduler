@@ -16,25 +16,27 @@ import (
 	schedulerpersistence "github.com/domainry/domainry-scheduler-sdk/persistence"
 	schedulerstore "github.com/domainry/domainry-scheduler/internal/infrastructure/persistence/database"
 	definitionstore "github.com/domainry/domainry-scheduler/internal/testsupport/definitionstore"
+	"go.opentelemetry.io/otel/trace"
 	_ "modernc.org/sqlite"
 )
 
 type hostStub struct {
-	definition     schedulersdk.Definition
-	due            []modulehost.DueTrigger
-	dispatched     int
-	accepted       int
-	lease          bool
-	renewed        int
-	loseLease      bool
-	dispatchFn     func(context.Context) (schedulersdk.DownstreamReceipt, error)
-	snapshot       schedulerpersistence.DefinitionSnapshot
-	lastClaim      modulehost.DueTrigger
-	lastTrigger    schedulersdk.Trigger
-	syncs          int
-	planDefinition schedulersdk.Definition
-	planNext       time.Time
-	planEnabled    bool
+	definition      schedulersdk.Definition
+	due             []modulehost.DueTrigger
+	dispatched      int
+	accepted        int
+	lease           bool
+	renewed         int
+	loseLease       bool
+	dispatchFn      func(context.Context) (schedulersdk.DownstreamReceipt, error)
+	snapshot        schedulerpersistence.DefinitionSnapshot
+	lastClaim       modulehost.DueTrigger
+	claimTraceValid bool
+	lastTrigger     schedulersdk.Trigger
+	syncs           int
+	planDefinition  schedulersdk.Definition
+	planNext        time.Time
+	planEnabled     bool
 }
 
 type blockingDefinitionRepository struct {
@@ -433,7 +435,8 @@ func (h *hostStub) Due(context.Context, time.Time, int) ([]modulehost.DueTrigger
 	h.due = nil
 	return due, nil
 }
-func (h *hostStub) Claim(_ context.Context, due modulehost.DueTrigger, ttl time.Duration) (schedulersdk.Run, bool, error) {
+func (h *hostStub) Claim(ctx context.Context, due modulehost.DueTrigger, ttl time.Duration) (schedulersdk.Run, bool, error) {
+	h.claimTraceValid = trace.SpanContextFromContext(ctx).IsValid()
 	h.lastClaim = due
 	windowKey := due.ScheduledFor.UTC().Format(time.RFC3339)
 	run := schedulersdk.Run{RunID: "run-1", Trigger: schedulersdk.Trigger{RunID: "run-1", DefinitionKey: due.Definition.Key, DefinitionRev: due.Definition.Revision, ScheduledFor: due.ScheduledFor, WindowKey: windowKey, Target: due.Definition.Target, IdempotencyKey: "scheduler:daily:window", Attempt: 1, Metadata: append(json.RawMessage(nil), due.Metadata...)}, Status: "leased"}

@@ -28,6 +28,10 @@ type PersistenceSource interface {
 	SchedulerMonitoringSnapshot(context.Context, time.Time) (monitoringmodel.PersistenceSnapshot, error)
 }
 
+type TraceDetailSource interface {
+	SchedulerTraceDetail(context.Context, monitoringcontract.TraceDetailRequest, monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error)
+}
+
 type Sources struct {
 	Persistence PersistenceSource
 	Runtime     func() monitoringmodel.RuntimeSnapshot
@@ -56,6 +60,27 @@ func NewProvider(sources Sources, topology string) (*Provider, error) {
 }
 
 func (provider *Provider) Descriptor() monitoringcontract.OwnerDescriptor { return provider.descriptor }
+
+func (provider *Provider) ResolveTraceDetail(ctx context.Context, request monitoringcontract.TraceDetailRequest, principal monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
+	if err := request.Validate(); err != nil || request.Owner != ownerScheduler {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorInvalid, err)
+	}
+	if err := principal.Validate(); err != nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorDenied, err)
+	}
+	source, ok := provider.sources.Persistence.(TraceDetailSource)
+	if !ok || source == nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorUnavailable, nil)
+	}
+	detail, err := source.SchedulerTraceDetail(ctx, request, principal)
+	if err != nil {
+		return monitoringcontract.TraceDetail{}, err
+	}
+	if err := detail.ValidateFor(request); err != nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorUnavailable, err)
+	}
+	return detail, nil
+}
 
 func (provider *Provider) Observe(ctx context.Context) (monitoringcontract.OwnerObservation, error) {
 	observedAt := provider.now().UTC()
@@ -222,3 +247,4 @@ func schedulerStatus(observation monitoringcontract.OwnerObservation) monitoring
 }
 
 var _ monitoringmodulehost.Provider = (*Provider)(nil)
+var _ monitoringmodulehost.TraceDetailResolver = (*Provider)(nil)
