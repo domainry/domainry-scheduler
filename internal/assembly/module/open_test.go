@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
 	"github.com/domainry/domainry-scheduler-sdk/modulehost"
 	schedulerpersistence "github.com/domainry/domainry-scheduler-sdk/persistence"
@@ -124,6 +125,15 @@ func TestModuleRestartAcceptsNewProcessLocalRevisionEpoch(t *testing.T) {
 	}
 
 	first, _ := openProcess(definition)
+	monitoringBinding, ok := first.(interface {
+		MonitoringProvider() monitoringmodulehost.Provider
+	})
+	if !ok || monitoringBinding.MonitoringProvider() == nil {
+		t.Fatal("Scheduler Module omitted its monitoring provider bridge")
+	}
+	if _, ok := monitoringBinding.MonitoringProvider().(monitoringmodulehost.TraceDetailResolver); !ok {
+		t.Fatal("Scheduler monitoring provider omitted its trace detail resolver")
+	}
 	if err := first.Reconcile(t.Context()); err != nil {
 		t.Fatal(err)
 	}
