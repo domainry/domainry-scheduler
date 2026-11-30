@@ -11,12 +11,17 @@ import (
 	"github.com/domainry/domainry-foundation/telemetry"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
 	"github.com/domainry/domainry-scheduler/internal/monitoringmodel"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 )
 
-const schedulerRunOperation = "scheduler.run.dispatch"
+const (
+	schedulerRunOperation        = "scheduler.run.dispatch"
+	schedulerDeadLetterOperation = "scheduler.run.dead_letter"
+	schedulerRedriveOperation    = "scheduler.run.redrive"
+)
 
 func startSchedulerClaimTrace(ctx context.Context) (context.Context, trace.Span) {
 	return telemetry.StartUseCase(ctx, "scheduler.run.claim",
@@ -62,7 +67,11 @@ func startSchedulerRunTrace(ctx context.Context, run schedulersdk.Run) (context.
 		link.OwnerExecutionID = run.RunID
 	}
 	ctx = requestcontext.WithOwnerExecutionID(ctx, run.RunID)
-	wait := time.Since(run.Trigger.ScheduledFor)
+	eligibleAt := run.EligibleAt
+	if eligibleAt.IsZero() {
+		eligibleAt = run.Trigger.ScheduledFor
+	}
+	wait := time.Since(eligibleAt)
 	if wait < 0 {
 		wait = 0
 	}
@@ -80,6 +89,61 @@ func startSchedulerRunTrace(ctx context.Context, run schedulersdk.Run) (context.
 	traceCtx, span := telemetry.StartAsyncSpan(ctx, "github.com/domainry/domainry-scheduler/run", schedulerRunOperation, link,
 		trace.WithSpanKind(trace.SpanKindConsumer), trace.WithAttributes(attributes...))
 	return traceCtx, span, run
+}
+
+func startSchedulerDispositionTrace(ctx context.Context, run schedulersdk.Run, operation, operationKind string, linkOriginal bool) (context.Context, trace.Span) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	options := []trace.SpanStartOption{
+		trace.WithSpanKind(trace.SpanKindInternal),
+		trace.WithAttributes(
+			attribute.String("domainry.owner", "scheduler"),
+			attribute.String("domainry.module", "scheduler"),
+			attribute.String("domainry.operation.key", operation),
+			attribute.String("domainry.operation.kind", operationKind),
+			attribute.String("domainry.span.kind", "scheduler"),
+			attribute.String("domainry.execution_id", run.RunID),
+			attribute.String("domainry.content.reference", monitoringmodel.ContentReference("run", run.RunID)),
+			attribute.Int("domainry.attempt", run.Trigger.Attempt),
+		),
+	}
+	if linkOriginal {
+		if original, ok := schedulerOriginalTraceLink(run); ok {
+			options = append(options, trace.WithLinks(original))
+		}
+	}
+	return otel.Tracer("github.com/domainry/domainry-scheduler/disposition").Start(ctx, operation, options...)
+}
+
+func schedulerOriginalTraceLink(run schedulersdk.Run) (trace.Link, bool) {
+	_, link := schedulerApplicationMetadata(run.Trigger.Metadata)
+	traceID, traceErr := trace.TraceIDFromHex(link.TraceID)
+	spanID, spanErr := trace.SpanIDFromHex(link.SpanID)
+	if traceErr != nil || spanErr != nil || !traceID.IsValid() || !spanID.IsValid() {
+		return trace.Link{}, false
+	}
+	spanContext := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID: traceID, SpanID: spanID, TraceFlags: trace.TraceFlags(link.TraceFlags), Remote: true,
+	})
+	return trace.Link{SpanContext: spanContext, Attributes: []attribute.KeyValue{
+		attribute.String("domainry.execution_id", run.RunID),
+	}}, true
+}
+
+func finishSchedulerDispositionTrace(span trace.Span, outcome string, err error) {
+	if span == nil {
+		return
+	}
+	if err != nil {
+		span.SetStatus(codes.Error, schedulerRunErrorCode(err))
+		span.SetAttributes(
+			attribute.String("domainry.error.code", schedulerRunErrorCode(err)),
+			attribute.String("domainry.error.kind", "scheduler_disposition"),
+		)
+	}
+	span.SetAttributes(attribute.String("domainry.outcome", strings.TrimSpace(outcome)))
+	span.End()
 }
 
 func finishSchedulerRunTrace(span trace.Span, _ schedulersdk.DownstreamReceipt, err error) {

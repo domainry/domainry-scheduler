@@ -443,6 +443,46 @@ func TestFailureAtMaximumAttemptAtomicallyCreatesDeadLetter(t *testing.T) {
 	}
 }
 
+func TestRetryAttemptExposesEligibilityWithoutChangingBusinessWindow(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:scheduler-retry-eligibility?mode=memory&cache=shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := EnsureSchema(t.Context(), db, "sqlite", ""); err != nil {
+		t.Fatal(err)
+	}
+	dialect, err := Renderer("sqlite", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewStore(db, dialect, "runtime-a", "machine-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scheduledFor := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
+	definition := schedulersdk.Definition{Key: "retry", Revision: "v1", Status: "enabled", Schedule: schedulersdk.Schedule{Type: "interval", IntervalSeconds: 60}, Target: schedulersdk.TargetRef{Type: "runtime_operation", Owner: "workflow", Operation: "run"}, Policy: schedulersdk.Policy{MaxAttempts: 2}}
+	if err := store.Reconcile(t.Context(), definition, scheduledFor); err != nil {
+		t.Fatal(err)
+	}
+	trigger := modulehost.DueTrigger{Definition: definition, ScheduledFor: scheduledFor}
+	first, claimed, err := store.Claim(t.Context(), trigger, time.Minute)
+	if err != nil || !claimed || !first.EligibleAt.Equal(scheduledFor) {
+		t.Fatalf("first=%+v claimed=%t err=%v", first, claimed, err)
+	}
+	retryAt := time.Now().UTC().Add(-time.Second).Truncate(time.Millisecond)
+	if err := store.Fail(t.Context(), first, errors.New("retryable"), retryAt); err != nil {
+		t.Fatal(err)
+	}
+	second, claimed, err := store.Claim(t.Context(), trigger, time.Minute)
+	if err != nil || !claimed {
+		t.Fatalf("second=%+v claimed=%t err=%v", second, claimed, err)
+	}
+	if second.Trigger.Attempt != 2 || !second.Trigger.ScheduledFor.Equal(scheduledFor) || !second.EligibleAt.Equal(retryAt) {
+		t.Fatalf("second attempt=%d scheduled=%s eligible=%s", second.Trigger.Attempt, second.Trigger.ScheduledFor, second.EligibleAt)
+	}
+}
+
 func TestReconcilePreservesCursorUntilDefinitionRevisionChanges(t *testing.T) {
 	db, err := sql.Open("sqlite", "file:scheduler-reconcile-cursor?mode=memory&cache=shared")
 	if err != nil {

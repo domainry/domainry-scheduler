@@ -876,7 +876,7 @@ func (s *Store) finish(ctx context.Context, run schedulersdk.Run, status, receip
 }
 
 func (s *Store) get(ctx context.Context, id string) (schedulersdk.Run, error) {
-	queryValue, args, err := query.NewSelectBuilder(s.dialect, "_scheduler_runs").Columns("id", "run_id", "definition_key", "definition_revision", "scheduled_for", "window_key", "target_json", "metadata_json", "status", "attempt", "lease_owner", "lease_expires_at", "fencing_token", "receipt_json", "last_error", "created_at", "updated_at").Where(query.And(query.Equal("runtime_id", s.runtimeID), query.Equal("run_id", id))).Build()
+	queryValue, args, err := query.NewSelectBuilder(s.dialect, "_scheduler_runs").Columns("id", "run_id", "definition_key", "definition_revision", "scheduled_for", "window_key", "target_json", "metadata_json", "status", "attempt", "lease_owner", "lease_expires_at", "fencing_token", "next_retry_at", "receipt_json", "last_error", "created_at", "updated_at").Where(query.And(query.Equal("runtime_id", s.runtimeID), query.Equal("run_id", id))).Build()
 	if err != nil {
 		return schedulersdk.Run{}, err
 	}
@@ -884,10 +884,10 @@ func (s *Store) get(ctx context.Context, id string) (schedulersdk.Run, error) {
 	var runID, def, rev, window, target, status string
 	var scheduled, created, updated int64
 	var metadata, owner, receipt, last sql.NullString
-	var expires sql.NullInt64
+	var expires, nextRetry sql.NullInt64
 	var attempt int
 	var token int64
-	if err = s.db.QueryRowContext(ctx, queryValue, args...).Scan(&physicalID, &runID, &def, &rev, &scheduled, &window, &target, &metadata, &status, &attempt, &owner, &expires, &token, &receipt, &last, &created, &updated); err != nil {
+	if err = s.db.QueryRowContext(ctx, queryValue, args...).Scan(&physicalID, &runID, &def, &rev, &scheduled, &window, &target, &metadata, &status, &attempt, &owner, &expires, &token, &nextRetry, &receipt, &last, &created, &updated); err != nil {
 		return schedulersdk.Run{}, err
 	}
 	var targetRef schedulersdk.TargetRef
@@ -895,7 +895,11 @@ func (s *Store) get(ctx context.Context, id string) (schedulersdk.Run, error) {
 	var rc schedulersdk.DownstreamReceipt
 	_ = json.Unmarshal([]byte(receipt.String), &rc)
 	scheduledFor := parseTime(scheduled)
-	return schedulersdk.Run{ID: physicalID, RunID: runID, Trigger: schedulersdk.Trigger{RunID: runID, DefinitionKey: def, DefinitionRev: rev, ScheduledFor: scheduledFor, WindowKey: window, Target: targetRef, IdempotencyKey: runIdempotencyKey(s.runtimeID, def, scheduledFor), Attempt: attempt, Metadata: json.RawMessage(metadata.String)}, Lease: schedulersdk.Lease{Owner: owner.String, Token: token, ExpiresAt: parseOptionalTime(expires)}, Status: status, DownstreamReceipt: rc, LastError: last.String, CreatedAt: parseTime(created), UpdatedAt: parseTime(updated)}, nil
+	eligibleAt := scheduledFor
+	if nextRetry.Valid {
+		eligibleAt = parseTime(nextRetry.Int64)
+	}
+	return schedulersdk.Run{ID: physicalID, RunID: runID, Trigger: schedulersdk.Trigger{RunID: runID, DefinitionKey: def, DefinitionRev: rev, ScheduledFor: scheduledFor, WindowKey: window, Target: targetRef, IdempotencyKey: runIdempotencyKey(s.runtimeID, def, scheduledFor), Attempt: attempt, Metadata: json.RawMessage(metadata.String)}, EligibleAt: eligibleAt, Lease: schedulersdk.Lease{Owner: owner.String, Token: token, ExpiresAt: parseOptionalTime(expires)}, Status: status, DownstreamReceipt: rc, LastError: last.String, CreatedAt: parseTime(created), UpdatedAt: parseTime(updated)}, nil
 }
 
 func (s *Store) definition(ctx context.Context, key string) (schedulersdk.Definition, bool, error) {

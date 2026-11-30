@@ -408,6 +408,10 @@ func (b *Service) dispatchClaimed(ctx context.Context, run schedulersdk.Run, def
 	}
 	if err != nil {
 		failErr := b.runs.Fail(ctx, run, err, domainservice.NextRetry(definition.Policy, run.Trigger.Attempt, time.Now().UTC()))
+		if failErr == nil && schedulerAttemptIsTerminal(definition.Policy, run.Trigger.Attempt) {
+			_, dispositionSpan := startSchedulerDispositionTrace(workCtx, run, schedulerDeadLetterOperation, "dead_letter", false)
+			finishSchedulerDispositionTrace(dispositionSpan, "dead_letter", err)
+		}
 		traceErr = errors.Join(err, failErr)
 		return traceErr
 	}
@@ -457,7 +461,22 @@ func (b *Service) ResolveDeadLetter(ctx context.Context, id, reason string) (sch
 	return b.runs.ResolveDeadLetter(ctx, id, reason)
 }
 func (b *Service) RequeueDeadLetter(ctx context.Context, id, reason string) (schedulersdk.Run, error) {
-	return b.runs.RequeueDeadLetter(ctx, id, reason)
+	existing, err := b.runs.Get(ctx, id)
+	if err != nil {
+		return schedulersdk.Run{}, err
+	}
+	dispositionCtx, dispositionSpan := startSchedulerDispositionTrace(ctx, existing, schedulerRedriveOperation, "redrive", true)
+	run, err := b.runs.RequeueDeadLetter(dispositionCtx, id, reason)
+	finishSchedulerDispositionTrace(dispositionSpan, "requeued", err)
+	return run, err
+}
+
+func schedulerAttemptIsTerminal(policy schedulersdk.Policy, attempt int) bool {
+	maxAttempts := policy.MaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = 3
+	}
+	return attempt >= maxAttempts
 }
 
 func (b *Service) Start(ctx context.Context, config schedulersdk.WorkerConfig) <-chan struct{} {
