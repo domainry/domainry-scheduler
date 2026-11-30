@@ -18,9 +18,6 @@ const (
 	queueRun                   = "scheduler.run"
 	dependencyExecutor         = "scheduler.executor"
 	sloRunCompletion           = "scheduler.run_completion"
-	controlPause               = "scheduler.pause"
-	controlRedrive             = "scheduler.redrive"
-	controlResume              = "scheduler.resume"
 	freshnessSeconds     int64 = 30
 )
 
@@ -54,7 +51,6 @@ func NewProvider(sources Sources, topology string) (*Provider, error) {
 		Owner: ownerScheduler, Module: ownerScheduler, Service: "domainry-scheduler", Topology: topology, FreshnessSeconds: freshnessSeconds,
 		CapacityKeys: []string{capacityPendingLimit, capacityWorkerSlots}, QueueKeys: []string{queueRun},
 		DependencyKeys: []string{dependencyExecutor}, SLOKeys: []string{sloRunCompletion},
-		ControlKeys: []string{controlPause, controlRedrive, controlResume},
 	})
 	return &Provider{sources: sources, descriptor: descriptor, now: func() time.Time { return time.Now().UTC() }}, nil
 }
@@ -100,11 +96,7 @@ func (provider *Provider) Observe(ctx context.Context) (monitoringcontract.Owner
 		Queues:       []monitoringcontract.QueueObservation{runQueue(persistence, observedAt)},
 		Dependencies: []monitoringcontract.DependencyObservation{executorDependency(runtime, observedAt)},
 		SLOInputs:    []monitoringcontract.SLOInput{runCompletionSLO(persistence, observedAt)},
-		Controls: []monitoringcontract.ControlDescriptor{
-			{Key: controlPause, Label: "Pause Scheduler dispatch", Effect: "write", Risk: "medium", Permission: "scheduler.operations.pause"},
-			{Key: controlRedrive, Label: "Redrive Scheduler dead letters", Effect: "write", Risk: "high", Permission: "scheduler.operations.redrive"},
-			{Key: controlResume, Label: "Resume Scheduler dispatch", Effect: "write", Risk: "medium", Permission: "scheduler.operations.resume"},
-		},
+		Controls:     []monitoringcontract.ControlDescriptor{},
 	}
 	observation.Status = schedulerStatus(observation)
 	return observation.Normalize(), nil

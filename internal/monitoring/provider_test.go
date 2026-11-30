@@ -65,7 +65,7 @@ func TestProviderPublishesExactSchedulerInventoryAndDurableCapacity(t *testing.T
 	assertKeys(t, descriptor.QueueKeys, []string{queueRun})
 	assertKeys(t, descriptor.DependencyKeys, []string{dependencyExecutor})
 	assertKeys(t, descriptor.SLOKeys, []string{sloRunCompletion})
-	assertKeys(t, descriptor.ControlKeys, []string{controlPause, controlRedrive, controlResume})
+	assertKeys(t, descriptor.ControlKeys, []string{})
 
 	observation, err := provider.Observe(t.Context())
 	if err != nil {
