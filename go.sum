@@ -7,8 +7,8 @@ github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XL
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc h1:U9qPSI2PIWSS1VwoXQT9A3Wy9MM3WgvqSxFWenqJduM=
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
-github.com/domainry/domainry-foundation v0.2.35 h1:6XUh/s7WFfoNxqzYXwIMkpMNCyv1eFmHs6/Tsl82F50=
-github.com/domainry/domainry-foundation v0.2.35/go.mod h1:gWwPHYvr28OkDqiLnQVCn18YyYd7zZUSVv0d/Q2VjG4=
+github.com/domainry/domainry-foundation v0.2.37 h1:5T+xZ0vxAUri3XxJGOdaAMaaaCqVD0rewY6gE2ixpD0=
+github.com/domainry/domainry-foundation v0.2.37/go.mod h1:gWwPHYvr28OkDqiLnQVCn18YyYd7zZUSVv0d/Q2VjG4=
 github.com/domainry/domainry-metadata-sdk v0.1.21 h1:vFbN7rNVpcMYA15+Tm1G3pe2Z7t2ig1wHzH1x6kK0+8=
 github.com/domainry/domainry-metadata-sdk v0.1.21/go.mod h1:d73ZXfd5lA3lOPM/wtsbsb9d/msvDSYbBGE0Pb4PRcw=
 github.com/domainry/domainry-monitoring-sdk v0.2.3 h1:aco6XGQm4K7LLCDBcL8IcTp+7k6KPkwotEtkRNgcR1U=
