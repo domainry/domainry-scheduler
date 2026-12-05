@@ -42,10 +42,10 @@ func Migrations(r modulehost.Dialect) ([]modulehost.SchemaMigration, error) {
 		{name: PlanTableName, columns: []ormschema.ColumnDefinition{
 			physicalID(), required("plan_id", ormschema.TextKey(191)),
 			technicalID("runtime_id"), required("client_id", ormschema.TextKey(191)), required("request_sha256", ormschema.TextKey(64)),
-			technicalID("workspace_id"), technicalID("user_id"), required("product_key", ormschema.TextKey(191)),
+			technicalID("tenant_id"), technicalID("user_id"), required("product_key", ormschema.TextKey(191)),
 			required("status", ormschema.TextKey(32)), required("plan_revision", ormschema.BigInt()), required("plan_json", ormschema.JSON()),
 			required("created_at", ormschema.BigInt()), required("updated_at", ormschema.BigInt()),
-		}, primary: []string{"id"}, unique: [][]string{{"plan_id"}, {"runtime_id", "workspace_id", "user_id", "product_key", "client_id"}}},
+		}, primary: []string{"id"}, unique: [][]string{{"plan_id"}, {"runtime_id", "tenant_id", "user_id", "product_key", "client_id"}}},
 		{name: RunTableName, columns: []ormschema.ColumnDefinition{
 			physicalID(), required("run_id", ormschema.TextKey(191)), required("runtime_id", ormschema.TextKey(191)),
 			required("definition_key", ormschema.TextKey(191)), required("definition_revision", ormschema.TextKey(191)),
@@ -79,19 +79,19 @@ func Migrations(r modulehost.Dialect) ([]modulehost.SchemaMigration, error) {
 func SchemaOwnership() []schemaownership.Table {
 	return []schemaownership.Table{
 		{
-			Name: ScheduleTableName, Owner: MigrationOwner, Kind: schemaownership.KindState, WorkspaceScope: schemaownership.ScopeExplicitMixed,
+			Name: ScheduleTableName, Owner: MigrationOwner, Kind: schemaownership.KindState, TenantScope: schemaownership.ScopeExplicitMixed,
 			RetentionClass: schemaownership.RetentionProduct, PrimaryKey: []string{"id"},
-			BoundedQueryPath: "runtime plus schedule identity; workspace/user/product plan cursor and due-schedule scans enforce limits",
+			BoundedQueryPath: "runtime plus schedule identity; tenant/user/product plan cursor and due-schedule scans enforce limits",
 			DeletionPolicy:   "scheduled plans are soft-deleted in status; definition and plan state remain for product retention",
 		},
 		{
-			Name: PlanTableName, Owner: MigrationOwner, Kind: schemaownership.KindEntity, WorkspaceScope: schemaownership.ScopeExplicitMixed,
+			Name: PlanTableName, Owner: MigrationOwner, Kind: schemaownership.KindEntity, TenantScope: schemaownership.ScopeExplicitMixed,
 			RetentionClass: schemaownership.RetentionProduct, PrimaryKey: []string{"id"}, EntityIDColumn: "plan_id", EntityIDPrefix: "plan", BusinessKey: []string{"plan_id"},
 			BoundedQueryPath: "runtime plus owner and physical ID for plan pages; globally unique plan identity for point reads",
 			DeletionPolicy:   "plans are soft-deleted and retained as product scheduling history",
 		},
 		{
-			Name: RunTableName, Owner: MigrationOwner, Kind: schemaownership.KindEntity, WorkspaceScope: schemaownership.ScopeExplicitMixed,
+			Name: RunTableName, Owner: MigrationOwner, Kind: schemaownership.KindEntity, TenantScope: schemaownership.ScopeExplicitMixed,
 			RetentionClass: schemaownership.RetentionProduct, PrimaryKey: []string{"id"}, EntityIDColumn: "run_id", EntityIDPrefix: "run", BusinessKey: []string{"run_id"},
 			BoundedQueryPath: "runtime plus run identity; due, retry, history and dead-letter scans enforce limits",
 			DeletionPolicy:   "terminal and resolved dead-letter runs remain as product execution history; no physical purge path is registered",

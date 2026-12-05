@@ -132,7 +132,7 @@ func TestDatabaseServicePersistsScheduledPlansAcrossOwnerRestart(t *testing.T) {
 		}
 		return service
 	}
-	owner := schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace-a", UserID: "user-a", ProductKey: "agent"}
+	owner := schedulersdk.ScheduledPlanOwner{TenantID: "tenant-a", UserID: "user-a", ProductKey: "agent"}
 	first := open("scheduler-plan-a")
 	receipt, err := first.CreateScheduledPlan(t.Context(), ref, schedulersdk.ScheduledPlanCreate{
 		ClientID: "weekly", Name: "每周整理待办", Owner: owner, Timezone: "Asia/Shanghai",
@@ -153,9 +153,9 @@ func TestDatabaseServicePersistsScheduledPlansAcrossOwnerRestart(t *testing.T) {
 		t.Fatalf("loaded=%+v err=%v", loaded, err)
 	}
 	other := owner
-	other.WorkspaceID = "workspace-b"
+	other.TenantID = "tenant-b"
 	if _, err := second.GetScheduledPlan(t.Context(), ref, schedulersdk.ScheduledPlanLookup{Owner: other, PlanID: receipt.Plan.PlanID}); !errors.Is(err, schedulersdk.ErrScheduledPlanNotFound) {
-		t.Fatalf("cross-workspace read err=%v", err)
+		t.Fatalf("cross-tenant read err=%v", err)
 	}
 	otherRuntime := schedulersdk.ApplicationRef{RuntimeID: "runtime-other"}
 	if _, err := second.GetScheduledPlan(t.Context(), otherRuntime, schedulersdk.ScheduledPlanLookup{Owner: owner, PlanID: receipt.Plan.PlanID}); err == nil {
@@ -195,7 +195,7 @@ func TestScheduledPlanWorkerRetriesOnceAfterSaaSRestartWithoutDuplicateWindow(t 
 		t.Fatal(err)
 	}
 	dueAt := time.Now().UTC().Add(30 * time.Millisecond)
-	owner := schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace-a", UserID: "user-a", ProductKey: "agent"}
+	owner := schedulersdk.ScheduledPlanOwner{TenantID: "tenant-a", UserID: "user-a", ProductKey: "agent"}
 	receipt, err := clientTransport.CreateScheduledPlan(t.Context(), ref, schedulersdk.ScheduledPlanCreate{
 		ClientID: "restart-once", Name: "服务重启后继续", Owner: owner, Timezone: "Asia/Shanghai",
 		Trigger: schedulersdk.ScheduledPlanTrigger{Type: schedulersdk.ScheduledPlanTriggerOnce, At: &dueAt, Policy: schedulersdk.Policy{
@@ -300,7 +300,7 @@ func TestScheduledPlanSaaSHTTPPersistsExactCommandAndOwnerScope(t *testing.T) {
 		return service
 	}
 	request := schedulersdk.ScheduledPlanCreate{
-		ClientID: "weekly-http", Name: "每周一整理待办", Owner: schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace-a", UserID: "user-a", ProductKey: "agent"}, Timezone: "Asia/Shanghai",
+		ClientID: "weekly-http", Name: "每周一整理待办", Owner: schedulersdk.ScheduledPlanOwner{TenantID: "tenant-a", UserID: "user-a", ProductKey: "agent"}, Timezone: "Asia/Shanghai",
 		Trigger: schedulersdk.ScheduledPlanTrigger{Type: "recurring", Schedule: &schedulersdk.Schedule{Type: "weekly_at", TimeOfDay: "09:00", DayOfWeek: "monday", Timezone: "Asia/Shanghai"}},
 		Input:   json.RawMessage(`{"goal":"整理本周待办","include_status":"open"}`), AllowedActions: []string{"todo.list", "artifact.create"},
 		Target: schedulersdk.TargetRef{Type: "runtime_operation", Owner: "agent", Operation: "conversation_task_start"}, ConversationRef: schedulersdk.ScheduledPlanConversationRef{ConversationID: "conversation-a", RunID: "run-a"},
@@ -370,13 +370,13 @@ func TestScheduledPlanSaaSHTTPPersistsExactCommandAndOwnerScope(t *testing.T) {
 	if err != nil || sdkLoaded.PlanID != sdkReceipt.Plan.PlanID || sdkLoaded.ConversationRef.RunID != "run-a" {
 		t.Fatalf("SDK loaded=%+v err=%v", sdkLoaded, err)
 	}
-	ownerQuery := "?workspace_id=workspace-a&user_id=user-a&product_key=agent"
+	ownerQuery := "?tenant_id=tenant-a&user_id=user-a&product_key=agent"
 	loadedResponse := call(restarted, http.MethodGet, "/v1/applications/"+ref.RuntimeID+"/plans/"+receipt.Plan.PlanID+ownerQuery, nil)
 	var loaded schedulersdk.ScheduledPlan
 	if err := json.Unmarshal(loadedResponse.Body.Bytes(), &loaded); err != nil || loadedResponse.Code != http.StatusOK || loaded.PlanID != receipt.Plan.PlanID || loaded.Trigger.Schedule == nil || loaded.Trigger.Schedule.DayOfWeek != "monday" || loaded.ConversationRef.RunID != "run-a" {
 		t.Fatalf("loaded status=%d plan=%+v err=%v", loadedResponse.Code, loaded, err)
 	}
-	forbidden := call(restarted, http.MethodGet, "/v1/applications/"+ref.RuntimeID+"/plans/"+receipt.Plan.PlanID+"?workspace_id=workspace-a&user_id=user-b&product_key=agent", nil)
+	forbidden := call(restarted, http.MethodGet, "/v1/applications/"+ref.RuntimeID+"/plans/"+receipt.Plan.PlanID+"?tenant_id=tenant-a&user_id=user-b&product_key=agent", nil)
 	if forbidden.Code != http.StatusNotFound {
 		t.Fatalf("cross-user status=%d body=%s", forbidden.Code, forbidden.Body.String())
 	}

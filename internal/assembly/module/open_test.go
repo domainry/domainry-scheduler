@@ -193,7 +193,7 @@ func TestModuleScheduledPlansPersistOneTimeAndRecurringRecordsAcrossRestart(t *t
 		}
 		return binding
 	}
-	owner := schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace-a", UserID: "user-a", ProductKey: "agent"}
+	owner := schedulersdk.ScheduledPlanOwner{TenantID: "tenant-a", UserID: "user-a", ProductKey: "agent"}
 	at := time.Date(2026, 9, 18, 1, 30, 0, 0, time.UTC)
 	inputs := []schedulersdk.ScheduledPlanCreate{
 		{ClientID: "once", Name: "周五提醒", Owner: owner, Timezone: "Asia/Shanghai", Trigger: schedulersdk.ScheduledPlanTrigger{Type: "once", At: &at}, Input: json.RawMessage(`{"goal":"提醒未完成事项"}`), AllowedActions: []string{"todo.list"}, Target: schedulersdk.TargetRef{Type: "runtime_operation", Owner: "agent", Operation: "conversation_task_start"}, ConversationRef: schedulersdk.ScheduledPlanConversationRef{ConversationID: "conversation-a", RunID: "run-a"}},
@@ -249,7 +249,7 @@ func TestModuleScheduledPlanClockDispatchesOnceAndRestartDoesNotDuplicate(t *tes
 
 	first, cancelFirst, firstDone := open()
 	dueAt := time.Now().UTC().Add(30 * time.Millisecond)
-	owner := schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace-a", UserID: "user-a", ProductKey: "agent"}
+	owner := schedulersdk.ScheduledPlanOwner{TenantID: "tenant-a", UserID: "user-a", ProductKey: "agent"}
 	receipt, err := first.(schedulersdk.ScheduledPlanService).CreateScheduledPlan(t.Context(), schedulersdk.ScheduledPlanCreate{
 		ClientID: "one-time-module", Name: "一次提醒", Owner: owner, Timezone: "Asia/Shanghai",
 		Trigger: schedulersdk.ScheduledPlanTrigger{Type: schedulersdk.ScheduledPlanTriggerOnce, At: &dueAt},

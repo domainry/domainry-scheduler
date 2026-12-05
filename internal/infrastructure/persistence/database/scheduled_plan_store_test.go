@@ -30,7 +30,7 @@ func TestScheduledPlanStorePersistsOwnerScopeAndIdempotencyAcrossReopen(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner := schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace-a", UserID: "user-a", ProductKey: "agent"}
+	owner := schedulersdk.ScheduledPlanOwner{TenantID: "tenant-a", UserID: "user-a", ProductKey: "agent"}
 	at := time.Date(2026, 9, 18, 1, 0, 0, 0, time.UTC)
 	record := schedulerpersistence.ScheduledPlanRecord{
 		ClientID: "client-once", RequestSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -92,7 +92,7 @@ func TestScheduledPlanStoreConcurrentExactCreateWritesOneRecord(t *testing.T) {
 	dialect, _ := Renderer("sqlite", "")
 	store, _ := NewScheduledPlanStore(db, dialect, "runtime-a")
 	record := schedulerpersistence.ScheduledPlanRecord{ClientID: "same", RequestSHA256: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", Plan: schedulersdk.ScheduledPlan{
-		PlanID: "plan-same", Name: "same", Owner: schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace-a", UserID: "user-a", ProductKey: "agent"}, Timezone: "UTC",
+		PlanID: "plan-same", Name: "same", Owner: schedulersdk.ScheduledPlanOwner{TenantID: "tenant-a", UserID: "user-a", ProductKey: "agent"}, Timezone: "UTC",
 		Trigger: schedulersdk.ScheduledPlanTrigger{Type: "recurring", Schedule: &schedulersdk.Schedule{Type: "interval", IntervalSeconds: 60, Timezone: "UTC"}}, Input: json.RawMessage(`{}`),
 		AllowedActions: []string{}, Target: schedulersdk.TargetRef{Type: "runtime_operation", Owner: "agent", Operation: "conversation_task_start"}, Status: "enabled", Revision: 1, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}}

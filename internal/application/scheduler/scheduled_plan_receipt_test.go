@@ -10,7 +10,7 @@ import (
 )
 
 func TestReadScheduledPlanDeletionUsesOnlyOwnedTombstone(t *testing.T) {
-	owner := sdk.ScheduledPlanOwner{WorkspaceID: "workspace", UserID: "user", ProductKey: "agent"}
+	owner := sdk.ScheduledPlanOwner{TenantID: "tenant", UserID: "user", ProductKey: "agent"}
 	repo := &scheduledPlanRepositoryStub{record: persistence.ScheduledPlanRecord{Plan: sdk.ScheduledPlan{ID: 1, PlanID: "plan", Owner: owner, Status: sdk.ScheduledPlanStatusDeleted, Revision: 4}}}
 	// No clock, definition repository, dispatcher or projection host is installed.
 	service := &Service{planRepository: repo}
@@ -19,14 +19,14 @@ func TestReadScheduledPlanDeletionUsesOnlyOwnedTombstone(t *testing.T) {
 	if err != nil || got != (sdk.ScheduledPlanDeleteReceipt{PlanID: "plan", Revision: 4, Deleted: true}) {
 		t.Fatal(got, err)
 	}
-	for _, field := range []string{"user", "workspace", "product", "id", "live", "invalid-revision"} {
+	for _, field := range []string{"user", "tenant", "product", "id", "live", "invalid-revision"} {
 		t.Run(field, func(t *testing.T) {
 			changed := lookup
 			switch field {
 			case "user":
 				changed.Owner.UserID = "other"
-			case "workspace":
-				changed.Owner.WorkspaceID = "other"
+			case "tenant":
+				changed.Owner.TenantID = "other"
 			case "product":
 				changed.Owner.ProductKey = "other"
 			case "id":

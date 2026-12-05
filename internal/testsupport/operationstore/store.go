@@ -54,7 +54,7 @@ func (s *Store) Complete(_ context.Context, completion sharedoperation.Completio
 }
 
 func identity(scope sharedoperation.Scope, owner, kind, key string) string {
-	return strings.Join([]string{scope.WorkspaceID, scope.SystemPurpose, owner, kind, key}, "\x00")
+	return strings.Join([]string{scope.TenantID, scope.SystemPurpose, owner, kind, key}, "\x00")
 }
 
 func clone(receipt sharedoperation.Receipt) sharedoperation.Receipt {

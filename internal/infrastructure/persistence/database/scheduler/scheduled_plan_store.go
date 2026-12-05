@@ -37,11 +37,11 @@ func (s *ScheduledPlanStore) CreateScheduledPlan(ctx context.Context, record sch
 		return schedulersdk.ScheduledPlan{}, false, err
 	}
 	statement, args, err := query.NewInsertBuilder(s.dialect, scheduledPlansTable).Columns(
-		"plan_id", "runtime_id", "client_id", "request_sha256", "workspace_id", "user_id", "product_key", "status", "plan_revision", "plan_json", "created_at", "updated_at",
+		"plan_id", "runtime_id", "client_id", "request_sha256", "tenant_id", "user_id", "product_key", "status", "plan_revision", "plan_json", "created_at", "updated_at",
 	).Values(
-		plan.PlanID, s.runtimeID, record.ClientID, record.RequestSHA256, plan.Owner.WorkspaceID, plan.Owner.UserID, plan.Owner.ProductKey,
+		plan.PlanID, s.runtimeID, record.ClientID, record.RequestSHA256, plan.Owner.TenantID, plan.Owner.UserID, plan.Owner.ProductKey,
 		plan.Status, plan.Revision, string(payload), formatTime(plan.CreatedAt), formatTime(plan.UpdatedAt),
-	).OnConflictDoNothing("runtime_id", "workspace_id", "user_id", "product_key", "client_id").Build()
+	).OnConflictDoNothing("runtime_id", "tenant_id", "user_id", "product_key", "client_id").Build()
 	if err != nil {
 		return schedulersdk.ScheduledPlan{}, false, err
 	}
@@ -81,7 +81,7 @@ func (s *ScheduledPlanStore) ListScheduledPlans(ctx context.Context, input sched
 		limit = 50
 	}
 	predicates := []query.Predicate{
-		query.Equal("runtime_id", s.runtimeID), query.Equal("workspace_id", input.Owner.WorkspaceID), query.Equal("user_id", input.Owner.UserID),
+		query.Equal("runtime_id", s.runtimeID), query.Equal("tenant_id", input.Owner.TenantID), query.Equal("user_id", input.Owner.UserID),
 		query.Equal("product_key", input.Owner.ProductKey), query.NotEqual("status", schedulersdk.ScheduledPlanStatusDeleted),
 	}
 	if input.Status != "" {
@@ -138,7 +138,7 @@ func (s *ScheduledPlanStore) ReplaceScheduledPlan(ctx context.Context, plan sche
 	statement, args, err := query.NewUpdateBuilder(s.dialect, scheduledPlansTable).
 		Set("status", plan.Status).Set("plan_revision", plan.Revision).Set("plan_json", string(payload)).Set("updated_at", formatTime(plan.UpdatedAt)).
 		Where(query.And(
-			query.Equal("runtime_id", s.runtimeID), query.Equal("plan_id", plan.PlanID), query.Equal("workspace_id", plan.Owner.WorkspaceID),
+			query.Equal("runtime_id", s.runtimeID), query.Equal("plan_id", plan.PlanID), query.Equal("tenant_id", plan.Owner.TenantID),
 			query.Equal("user_id", plan.Owner.UserID), query.Equal("product_key", plan.Owner.ProductKey), query.Equal("plan_revision", expectedRevision),
 		)).Build()
 	if err != nil {
@@ -170,7 +170,7 @@ func (s *ScheduledPlanStore) ListScheduledPlansForRecovery(ctx context.Context, 
 	if after > 0 {
 		predicate = query.And(predicate, query.GreaterThan("id", after))
 	}
-	statement, args, err := query.NewSelectBuilder(s.dialect, scheduledPlansTable).Columns("id", "plan_id", "workspace_id", "user_id", "product_key").
+	statement, args, err := query.NewSelectBuilder(s.dialect, scheduledPlansTable).Columns("id", "plan_id", "tenant_id", "user_id", "product_key").
 		Where(predicate).OrderBy(query.Ascending("id")).Limit(limit).Build()
 	if err != nil {
 		return nil, err
@@ -188,7 +188,7 @@ func (s *ScheduledPlanStore) ListScheduledPlansForRecovery(ctx context.Context, 
 	var identities []identity
 	for rows.Next() {
 		var item identity
-		if err := rows.Scan(&item.id, &item.planID, &item.owner.WorkspaceID, &item.owner.UserID, &item.owner.ProductKey); err != nil {
+		if err := rows.Scan(&item.id, &item.planID, &item.owner.TenantID, &item.owner.UserID, &item.owner.ProductKey); err != nil {
 			return nil, err
 		}
 		identities = append(identities, item)
@@ -209,7 +209,7 @@ func (s *ScheduledPlanStore) ListScheduledPlansForRecovery(ctx context.Context, 
 
 func (s *ScheduledPlanStore) getScheduledPlan(ctx context.Context, owner schedulersdk.ScheduledPlanOwner, planID string) (schedulersdk.ScheduledPlan, string, string, error) {
 	predicate := query.And(
-		query.Equal("runtime_id", s.runtimeID), query.Equal("plan_id", planID), query.Equal("workspace_id", owner.WorkspaceID),
+		query.Equal("runtime_id", s.runtimeID), query.Equal("plan_id", planID), query.Equal("tenant_id", owner.TenantID),
 		query.Equal("user_id", owner.UserID), query.Equal("product_key", owner.ProductKey),
 	)
 	return s.loadScheduledPlan(ctx, predicate, owner, planID)
@@ -217,7 +217,7 @@ func (s *ScheduledPlanStore) getScheduledPlan(ctx context.Context, owner schedul
 
 func (s *ScheduledPlanStore) getScheduledPlanByClient(ctx context.Context, owner schedulersdk.ScheduledPlanOwner, clientID string) (schedulersdk.ScheduledPlan, string, string, error) {
 	predicate := query.And(
-		query.Equal("runtime_id", s.runtimeID), query.Equal("client_id", clientID), query.Equal("workspace_id", owner.WorkspaceID),
+		query.Equal("runtime_id", s.runtimeID), query.Equal("client_id", clientID), query.Equal("tenant_id", owner.TenantID),
 		query.Equal("user_id", owner.UserID), query.Equal("product_key", owner.ProductKey),
 	)
 	return s.loadScheduledPlan(ctx, predicate, owner, "")

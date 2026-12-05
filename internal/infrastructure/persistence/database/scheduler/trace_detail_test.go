@@ -45,7 +45,7 @@ func TestSchedulerTraceDetailIsRuntimeScopedRedactedAndBounded(t *testing.T) {
 	traceID, _ := trace.TraceIDFromHex("4bf92f3577b34da6a3ce929d0e0e4736")
 	spanID, _ := trace.SpanIDFromHex("00f067aa0ba902b7")
 	producer := trace.ContextWithSpanContext(t.Context(), trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID, SpanID: spanID, TraceFlags: trace.FlagsSampled}))
-	producer = requestcontext.WithWorkspaceID(producer, "workspace-a")
+	producer = requestcontext.WithTenantID(producer, "tenant-a")
 	due := schedulermodulehost.DueTrigger{
 		Definition: schedulersdk.Definition{
 			Key: "nightly", Revision: "v1",
@@ -73,7 +73,7 @@ func TestSchedulerTraceDetailIsRuntimeScopedRedactedAndBounded(t *testing.T) {
 		ContentReference: monitoringmodel.ContentReference("run", run.RunID),
 		SpanKind:         "scheduler", OperationKey: "scheduler.run.dispatch", Attempt: &attempt,
 	}
-	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace-a", SubjectID: "operator", RequestID: strings.Repeat("a", 32)}
+	principal := monitoringcontract.TraceDetailPrincipal{TenantID: "tenant-a", SubjectID: "operator", RequestID: strings.Repeat("a", 32)}
 	detail, err := store.SchedulerTraceDetail(t.Context(), request, principal)
 	if err != nil {
 		t.Fatal(err)

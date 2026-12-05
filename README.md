@@ -5,7 +5,7 @@ Agent-facing question index and source-owned guides: [`capability/agent/index.js
 `domainry-scheduler` owns recurrence planning, durable trigger orchestration and downstream dispatch evidence. It does not own Workflow, Report, Connector or other business execution semantics.
 
 It also owns product-authored scheduled plan records. A plan stores the
-product-resolved workspace/user owner, IANA timezone, an exact one-time or
+product-resolved tenant/user owner, IANA timezone, an exact one-time or
 recurring trigger, bounded JSON input, an allowed Action set, a downstream
 target, an optional conversation/Run reference, status, and revision. Products
 consume the optional `schedulersdk.ScheduledPlanService` extension and resolve

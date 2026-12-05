@@ -437,7 +437,7 @@ func normalizeScheduledPlanPolicy(triggerType string, policy schedulersdk.Policy
 }
 
 func normalizeScheduledPlanOwner(value schedulersdk.ScheduledPlanOwner) schedulersdk.ScheduledPlanOwner {
-	value.WorkspaceID = strings.TrimSpace(value.WorkspaceID)
+	value.TenantID = strings.TrimSpace(value.TenantID)
 	value.UserID = strings.TrimSpace(value.UserID)
 	value.ProductKey = strings.TrimSpace(value.ProductKey)
 	return value

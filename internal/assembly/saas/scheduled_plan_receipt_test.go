@@ -36,7 +36,7 @@ func TestDeletionReceiptHTTPReadsDurableTombstoneAfterRestart(t *testing.T) {
 		return s, client
 	}
 	first, client := open()
-	owner := sdk.ScheduledPlanOwner{WorkspaceID: "workspace", UserID: "user", ProductKey: "agent"}
+	owner := sdk.ScheduledPlanOwner{TenantID: "tenant", UserID: "user", ProductKey: "agent"}
 	created, err := client.CreateScheduledPlan(t.Context(), app, sdk.ScheduledPlanCreate{ClientID: "receipt", Name: "原计划", Owner: owner, Timezone: "Asia/Shanghai", Trigger: sdk.ScheduledPlanTrigger{Type: "recurring", Schedule: &sdk.Schedule{Type: "daily_at", TimeOfDay: "09:00", Timezone: "Asia/Shanghai"}}, Input: json.RawMessage(`{"goal":"原始内容"}`), AllowedActions: []string{"todo.list"}, Target: sdk.TargetRef{Owner: "agent", Operation: "conversation_task_start"}})
 	if err != nil {
 		t.Fatal(err)
@@ -60,13 +60,13 @@ func TestDeletionReceiptHTTPReadsDurableTombstoneAfterRestart(t *testing.T) {
 			t.Fatal(got, deleted, err)
 		}
 	}
-	for _, field := range []string{"user", "workspace", "product", "id"} {
+	for _, field := range []string{"user", "tenant", "product", "id"} {
 		changed := lookup
 		switch field {
 		case "user":
 			changed.Owner.UserID = "other"
-		case "workspace":
-			changed.Owner.WorkspaceID = "other"
+		case "tenant":
+			changed.Owner.TenantID = "other"
 		case "product":
 			changed.Owner.ProductKey = "other"
 		case "id":
@@ -99,7 +99,7 @@ func TestDeletionReceiptDoesNotInitializeAnApplication(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer service.Shutdown(t.Context())
-	_, err = service.ReadScheduledPlanDeletion(t.Context(), sdk.ApplicationRef{RuntimeID: "not-initialized"}, sdk.ScheduledPlanLookup{Owner: sdk.ScheduledPlanOwner{WorkspaceID: "workspace", UserID: "user", ProductKey: "agent"}, PlanID: "plan"})
+	_, err = service.ReadScheduledPlanDeletion(t.Context(), sdk.ApplicationRef{RuntimeID: "not-initialized"}, sdk.ScheduledPlanLookup{Owner: sdk.ScheduledPlanOwner{TenantID: "tenant", UserID: "user", ProductKey: "agent"}, PlanID: "plan"})
 	if err == nil || downstreamLookups != 0 || len(service.applications) != 0 {
 		t.Fatal("receipt reading invoked lazy application startup", err, downstreamLookups)
 	}

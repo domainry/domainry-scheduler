@@ -191,7 +191,7 @@ func (s *Server) ServeHTTP(response http.ResponseWriter, request *http.Request) 
 			}
 			value, err = plans.ListScheduledPlans(request.Context(), application, schedulersdk.ScheduledPlanList{
 				Owner: schedulersdk.ScheduledPlanOwner{
-					WorkspaceID: request.URL.Query().Get("workspace_id"), UserID: request.URL.Query().Get("user_id"), ProductKey: request.URL.Query().Get("product_key"),
+					TenantID: request.URL.Query().Get("tenant_id"), UserID: request.URL.Query().Get("user_id"), ProductKey: request.URL.Query().Get("product_key"),
 				},
 				Status: request.URL.Query().Get("status"), Cursor: cursor, Limit: limit,
 			})
@@ -205,7 +205,7 @@ func (s *Server) ServeHTTP(response http.ResponseWriter, request *http.Request) 
 			}
 			value, err = reader.ReadScheduledPlanDeletion(request.Context(), application, schedulersdk.ScheduledPlanLookup{
 				PlanID: parts[4], Owner: schedulersdk.ScheduledPlanOwner{
-					WorkspaceID: request.URL.Query().Get("workspace_id"), UserID: request.URL.Query().Get("user_id"), ProductKey: request.URL.Query().Get("product_key"),
+					TenantID: request.URL.Query().Get("tenant_id"), UserID: request.URL.Query().Get("user_id"), ProductKey: request.URL.Query().Get("product_key"),
 				},
 			})
 			break
@@ -214,9 +214,9 @@ func (s *Server) ServeHTTP(response http.ResponseWriter, request *http.Request) 
 			lookup := schedulersdk.ScheduledPlanLookup{
 				PlanID: parts[4],
 				Owner: schedulersdk.ScheduledPlanOwner{
-					WorkspaceID: request.URL.Query().Get("workspace_id"),
-					UserID:      request.URL.Query().Get("user_id"),
-					ProductKey:  request.URL.Query().Get("product_key"),
+					TenantID:   request.URL.Query().Get("tenant_id"),
+					UserID:     request.URL.Query().Get("user_id"),
+					ProductKey: request.URL.Query().Get("product_key"),
 				},
 			}
 			value, err = plans.GetScheduledPlan(request.Context(), application, lookup)

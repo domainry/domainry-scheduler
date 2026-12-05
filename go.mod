@@ -3,11 +3,11 @@ module github.com/domainry/domainry-scheduler
 go 1.26.0
 
 require (
-	github.com/domainry/domainry-foundation v0.2.37
-	github.com/domainry/domainry-metadata-sdk v0.1.21
-	github.com/domainry/domainry-monitoring-sdk v0.2.3
-	github.com/domainry/domainry-orm v0.1.34
-	github.com/domainry/domainry-scheduler-sdk v0.1.30
+	github.com/domainry/domainry-foundation v0.2.39
+	github.com/domainry/domainry-metadata-sdk v0.1.22
+	github.com/domainry/domainry-monitoring-sdk v0.2.9
+	github.com/domainry/domainry-orm v0.1.36
+	github.com/domainry/domainry-scheduler-sdk v0.1.31
 	github.com/go-sql-driver/mysql v1.10.0
 	github.com/jackc/pgx/v5 v5.10.0
 	go.opentelemetry.io/otel v1.45.0

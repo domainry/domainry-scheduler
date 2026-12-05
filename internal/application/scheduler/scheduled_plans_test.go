@@ -57,7 +57,7 @@ func TestCreateScheduledPlanNormalizesAndReplaysExactOwnerCommand(t *testing.T) 
 	service.now = func() time.Time { return time.Date(2026, 9, 12, 10, 0, 0, 123, time.UTC) }
 	at := time.Date(2026, 9, 18, 9, 0, 0, 0, time.FixedZone("CST", 8*60*60))
 	input := schedulersdk.ScheduledPlanCreate{
-		ClientID: " create-weekly ", Name: " 整理待办 ", Owner: schedulersdk.ScheduledPlanOwner{WorkspaceID: " workspace-a ", UserID: " user-a ", ProductKey: " agent "},
+		ClientID: " create-weekly ", Name: " 整理待办 ", Owner: schedulersdk.ScheduledPlanOwner{TenantID: " tenant-a ", UserID: " user-a ", ProductKey: " agent "},
 		Timezone: "Asia/Shanghai", Trigger: schedulersdk.ScheduledPlanTrigger{Type: schedulersdk.ScheduledPlanTriggerOnce, At: &at},
 		Input: json.RawMessage(`{"week": 38, "goal": "review"}`), AllowedActions: []string{"todo.list", " artifact.create "},
 		Target:          schedulersdk.TargetRef{Owner: "agent", Operation: " conversation_task_start "},
@@ -88,7 +88,7 @@ func TestCreateScheduledPlanNormalizesAndReplaysExactOwnerCommand(t *testing.T) 
 	if err != nil || loaded.PlanID != plan.PlanID {
 		t.Fatalf("loaded=%+v err=%v", loaded, err)
 	}
-	_, err = service.GetScheduledPlan(t.Context(), schedulersdk.ScheduledPlanLookup{Owner: schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace-a", UserID: "user-b", ProductKey: "agent"}, PlanID: plan.PlanID})
+	_, err = service.GetScheduledPlan(t.Context(), schedulersdk.ScheduledPlanLookup{Owner: schedulersdk.ScheduledPlanOwner{TenantID: "tenant-a", UserID: "user-b", ProductKey: "agent"}, PlanID: plan.PlanID})
 	if !errors.Is(err, schedulersdk.ErrScheduledPlanNotFound) {
 		t.Fatalf("cross-user read err=%v", err)
 	}
@@ -101,7 +101,7 @@ func TestScheduledPlanManagementUsesOwnerScopeRevisionCASAndDeletedTombstone(t *
 	service.SetScheduledPlanRepository(repository)
 	now := time.Date(2026, 9, 12, 10, 0, 0, 0, time.UTC)
 	service.now = func() time.Time { now = now.Add(time.Second); return now }
-	owner := schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace-a", UserID: "user-a", ProductKey: "agent"}
+	owner := schedulersdk.ScheduledPlanOwner{TenantID: "tenant-a", UserID: "user-a", ProductKey: "agent"}
 	created, err := service.CreateScheduledPlan(t.Context(), schedulersdk.ScheduledPlanCreate{
 		ClientID: "weekly", Name: "每周一整理待办", Owner: owner, Timezone: "Asia/Shanghai",
 		Trigger: schedulersdk.ScheduledPlanTrigger{Type: schedulersdk.ScheduledPlanTriggerRecurring, Schedule: &schedulersdk.Schedule{Type: "weekly_at", TimeOfDay: "09:00", DayOfWeek: "monday", Timezone: "Asia/Shanghai"}},
@@ -162,7 +162,7 @@ func TestScheduledPlanManagementUsesOwnerScopeRevisionCASAndDeletedTombstone(t *
 	if err != nil || len(page.Items) != 0 {
 		t.Fatalf("deleted page=%+v err=%v", page, err)
 	}
-	if _, err := service.PauseScheduledPlan(t.Context(), schedulersdk.ScheduledPlanStatusChange{Owner: schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace-a", UserID: "other", ProductKey: "agent"}, PlanID: created.Plan.PlanID, ExpectedRevision: 4}); !errors.Is(err, schedulersdk.ErrScheduledPlanNotFound) {
+	if _, err := service.PauseScheduledPlan(t.Context(), schedulersdk.ScheduledPlanStatusChange{Owner: schedulersdk.ScheduledPlanOwner{TenantID: "tenant-a", UserID: "other", ProductKey: "agent"}, PlanID: created.Plan.PlanID, ExpectedRevision: 4}); !errors.Is(err, schedulersdk.ErrScheduledPlanNotFound) {
 		t.Fatalf("cross-owner pause err=%v", err)
 	}
 }

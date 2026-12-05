@@ -181,7 +181,7 @@ func TestServerAndSDKTransportPreserveScheduledPlanOwnerScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	application := schedulersdk.ApplicationRef{RuntimeID: "runtime-a"}
-	owner := schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace-a", UserID: "user-a", ProductKey: "agent"}
+	owner := schedulersdk.ScheduledPlanOwner{TenantID: "tenant-a", UserID: "user-a", ProductKey: "agent"}
 	at := time.Date(2026, 9, 18, 1, 0, 0, 0, time.UTC)
 	created, err := transport.CreateScheduledPlan(t.Context(), application, schedulersdk.ScheduledPlanCreate{ClientID: "friday", Name: "Friday reminder", Owner: owner, Timezone: "Asia/Shanghai", Trigger: schedulersdk.ScheduledPlanTrigger{Type: "once", At: &at}, Input: json.RawMessage(`{"status":"open"}`), AllowedActions: []string{"todo.list"}, Target: schedulersdk.TargetRef{Type: "runtime_operation", Owner: "agent", Operation: "conversation_task_start"}, ConversationRef: schedulersdk.ScheduledPlanConversationRef{ConversationID: "conversation-a"}})
 	if err != nil || created.Plan.PlanID != "plan-saas" || service.application.RuntimeID != "runtime-a" {

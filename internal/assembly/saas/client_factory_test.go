@@ -142,7 +142,7 @@ func TestSaaSBindingPublishesRuntimeDefinitionSnapshot(t *testing.T) {
 		t.Fatalf("snapshot=%#v", transport.snapshot)
 	}
 	plans := binding.(schedulersdk.ScheduledPlanService)
-	owner := schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace-a", UserID: "user-a", ProductKey: "agent"}
+	owner := schedulersdk.ScheduledPlanOwner{TenantID: "tenant-a", UserID: "user-a", ProductKey: "agent"}
 	receipt, err := plans.CreateScheduledPlan(t.Context(), schedulersdk.ScheduledPlanCreate{Name: "remote", Owner: owner})
 	if err != nil || receipt.Plan.PlanID != "plan-remote" {
 		t.Fatalf("plan receipt=%+v err=%v", receipt, err)

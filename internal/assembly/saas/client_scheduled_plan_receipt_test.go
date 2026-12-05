@@ -25,7 +25,7 @@ func (s *deletionTransportStub) ReadScheduledPlanDeletion(_ context.Context, app
 func TestRemoteDeletionReadPreservesScopeAndRequiresAdvertisedCapability(t *testing.T) {
 	transport := &deletionTransportStub{}
 	b := &binding{transport: transport, application: sdk.ApplicationRef{RuntimeID: "bound-runtime"}}
-	lookup := sdk.ScheduledPlanLookup{PlanID: "plan", Owner: sdk.ScheduledPlanOwner{WorkspaceID: "workspace", UserID: "reader", ProductKey: "agent"}}
+	lookup := sdk.ScheduledPlanLookup{PlanID: "plan", Owner: sdk.ScheduledPlanOwner{TenantID: "tenant", UserID: "reader", ProductKey: "agent"}}
 	if _, err := b.ReadScheduledPlanDeletion(t.Context(), lookup); !errors.Is(err, sdk.ErrScheduledPlanDeletionReadUnsupported) || transport.calls != 0 {
 		t.Fatal(err)
 	}
