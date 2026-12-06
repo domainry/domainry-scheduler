@@ -41,10 +41,19 @@ The standalone process serves only the private
 `/v1/applications/{runtime}/...` Runtime-to-Scheduler protocol. Each bearer
 credential is configured for exactly one Runtime, and the path Runtime must
 match that authenticated identity. `X-Domainry-Runtime-ID` is not trusted for
-tenant selection. The source-owned 13-route `/scheduler/...` Action adapter is
+tenant selection. The source-owned 20-route `/scheduler/...` Action adapter is
 mounted only in Module mode, where Runtime supplies its principal, Permission,
 high-risk operation guard and audit policy. SaaS does not mount that public
 surface until an equivalent trusted gateway principal contract exists.
+
+The Module Action adapter also exposes owner-scoped `/scheduler/plans` CRUD,
+pause and resume routes. It derives tenant and user ownership from the trusted
+Identity principal and accepts only the product key from request data, so a
+browser cannot select another tenant or user by forging JSON. Mutations require
+the Runtime operation evidence boundary and a caller idempotency key; delete
+also requires explicit confirmation. These routes manage Scheduler-owned
+`ScheduledPlan` records and do not create a second definition or execution
+pipeline.
 
 SaaS environment variables:
 

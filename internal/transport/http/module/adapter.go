@@ -10,11 +10,13 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/domainry/domainry-foundation/httpresponse"
 	"github.com/domainry/domainry-foundation/modulehttp"
+	identitysdk "github.com/domainry/domainry-identity-sdk"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
 	"github.com/domainry/domainry-scheduler-sdk/authoring"
 	"github.com/domainry/domainry-scheduler-sdk/persistence"
@@ -25,6 +27,7 @@ import (
 const maxRequestBytes int64 = 2 << 20
 
 type binding interface {
+	schedulersdk.ScheduledPlanService
 	DefinitionRepository() persistence.DefinitionRepository
 	Preview(context.Context, schedulersdk.Schedule, time.Time, int) ([]time.Time, error)
 	TriggerNow(context.Context, string, string) (schedulersdk.Run, error)
@@ -106,6 +109,11 @@ var schedulerCommandActions = map[string]bool{
 	schedulersdk.ActionSchedulerRunsCancel:            true,
 	schedulersdk.ActionSchedulerDeadLettersResolve:    true,
 	schedulersdk.ActionSchedulerDeadLettersRequeue:    true,
+	schedulersdk.ActionSchedulerPlansCreate:           true,
+	schedulersdk.ActionSchedulerPlansUpdate:           true,
+	schedulersdk.ActionSchedulerPlansPause:            true,
+	schedulersdk.ActionSchedulerPlansResume:           true,
+	schedulersdk.ActionSchedulerPlansDelete:           true,
 }
 
 func (a *adapter) withCommandReceipt(actionKey string, next http.HandlerFunc) http.HandlerFunc {
@@ -250,6 +258,13 @@ func (a *adapter) handlers() map[string]http.HandlerFunc {
 		schedulersdk.ActionSchedulerDefinitionsValidate:   a.previewDefinition,
 		schedulersdk.ActionSchedulerSchedulesPreview:      a.previewSchedule,
 		schedulersdk.ActionSchedulerDefinitionsSimulate:   a.simulateDefinition,
+		schedulersdk.ActionSchedulerPlansList:             a.listScheduledPlans,
+		schedulersdk.ActionSchedulerPlansGet:              a.getScheduledPlan,
+		schedulersdk.ActionSchedulerPlansCreate:           a.createScheduledPlan,
+		schedulersdk.ActionSchedulerPlansUpdate:           a.updateScheduledPlan,
+		schedulersdk.ActionSchedulerPlansPause:            a.pauseScheduledPlan,
+		schedulersdk.ActionSchedulerPlansResume:           a.resumeScheduledPlan,
+		schedulersdk.ActionSchedulerPlansDelete:           a.deleteScheduledPlan,
 		schedulersdk.ActionSchedulerStateGet:              a.getState,
 		schedulersdk.ActionSchedulerDefinitionsRun:        a.runDefinition,
 		schedulersdk.ActionSchedulerDefinitionsReschedule: a.rescheduleDefinition,
@@ -258,6 +273,159 @@ func (a *adapter) handlers() map[string]http.HandlerFunc {
 		schedulersdk.ActionSchedulerDeadLettersResolve:    a.resolveDeadLetter,
 		schedulersdk.ActionSchedulerDeadLettersRequeue:    a.requeueDeadLetter,
 	}
+}
+
+func (a *adapter) listScheduledPlans(w http.ResponseWriter, r *http.Request) {
+	owner, ok := scheduledPlanOwner(w, r, r.URL.Query().Get("product_key"))
+	if !ok {
+		return
+	}
+	cursor, ok := parseOptionalInt64(w, r.URL.Query().Get("cursor"), "backend.scheduler.plan_cursor_invalid")
+	if !ok {
+		return
+	}
+	limit, ok := parseOptionalInt(w, r.URL.Query().Get("limit"), "backend.scheduler.plan_limit_invalid")
+	if !ok {
+		return
+	}
+	page, err := a.binding.ListScheduledPlans(r.Context(), schedulersdk.ScheduledPlanList{
+		Owner: owner, Status: strings.TrimSpace(r.URL.Query().Get("status")), Cursor: cursor, Limit: limit,
+	})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+func (a *adapter) getScheduledPlan(w http.ResponseWriter, r *http.Request) {
+	owner, ok := scheduledPlanOwner(w, r, r.URL.Query().Get("product_key"))
+	if !ok {
+		return
+	}
+	plan, err := a.binding.GetScheduledPlan(r.Context(), schedulersdk.ScheduledPlanLookup{
+		Owner: owner, PlanID: strings.TrimSpace(r.PathValue("planID")),
+	})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, plan)
+}
+
+func (a *adapter) createScheduledPlan(w http.ResponseWriter, r *http.Request) {
+	request := schedulersdk.ScheduledPlanCreate{}
+	if !decodeJSON(w, r, &request, true) {
+		return
+	}
+	owner, ok := scheduledPlanOwner(w, r, request.Owner.ProductKey)
+	if !ok {
+		return
+	}
+	request.Owner = owner
+	receipt, err := a.binding.CreateScheduledPlan(r.Context(), request)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, receipt)
+}
+
+func (a *adapter) updateScheduledPlan(w http.ResponseWriter, r *http.Request) {
+	request := schedulersdk.ScheduledPlanUpdate{}
+	if !decodeJSON(w, r, &request, true) {
+		return
+	}
+	owner, ok := scheduledPlanOwner(w, r, request.Owner.ProductKey)
+	if !ok {
+		return
+	}
+	request.Owner = owner
+	request.PlanID = strings.TrimSpace(r.PathValue("planID"))
+	receipt, err := a.binding.UpdateScheduledPlan(r.Context(), request)
+	writeCommandResult(w, receipt, err)
+}
+
+func (a *adapter) pauseScheduledPlan(w http.ResponseWriter, r *http.Request) {
+	a.changeScheduledPlanStatus(w, r, a.binding.PauseScheduledPlan)
+}
+
+func (a *adapter) resumeScheduledPlan(w http.ResponseWriter, r *http.Request) {
+	a.changeScheduledPlanStatus(w, r, a.binding.ResumeScheduledPlan)
+}
+
+func (a *adapter) changeScheduledPlanStatus(w http.ResponseWriter, r *http.Request, change func(context.Context, schedulersdk.ScheduledPlanStatusChange) (schedulersdk.ScheduledPlanReceipt, error)) {
+	request, ok := scheduledPlanStatusChange(w, r)
+	if !ok {
+		return
+	}
+	receipt, err := change(r.Context(), request)
+	writeCommandResult(w, receipt, err)
+}
+
+func (a *adapter) deleteScheduledPlan(w http.ResponseWriter, r *http.Request) {
+	request, ok := scheduledPlanStatusChange(w, r)
+	if !ok {
+		return
+	}
+	receipt, err := a.binding.DeleteScheduledPlan(r.Context(), request)
+	writeCommandResult(w, receipt, err)
+}
+
+func scheduledPlanStatusChange(w http.ResponseWriter, r *http.Request) (schedulersdk.ScheduledPlanStatusChange, bool) {
+	request := schedulersdk.ScheduledPlanStatusChange{}
+	if !decodeJSON(w, r, &request, true) {
+		return schedulersdk.ScheduledPlanStatusChange{}, false
+	}
+	owner, ok := scheduledPlanOwner(w, r, request.Owner.ProductKey)
+	if !ok {
+		return schedulersdk.ScheduledPlanStatusChange{}, false
+	}
+	request.Owner = owner
+	request.PlanID = strings.TrimSpace(r.PathValue("planID"))
+	return request, true
+}
+
+func scheduledPlanOwner(w http.ResponseWriter, r *http.Request, productKey string) (schedulersdk.ScheduledPlanOwner, bool) {
+	principal, ok := identitysdk.PrincipalFromContext(r.Context())
+	if !ok || !principal.Known || strings.TrimSpace(principal.TenantID) == "" || strings.TrimSpace(principal.UserID) == "" {
+		writeError(w, http.StatusUnauthorized, "auth.principal_required")
+		return schedulersdk.ScheduledPlanOwner{}, false
+	}
+	productKey = strings.TrimSpace(productKey)
+	if productKey == "" {
+		writeError(w, http.StatusBadRequest, "backend.scheduler.plan_product_key_required")
+		return schedulersdk.ScheduledPlanOwner{}, false
+	}
+	return schedulersdk.ScheduledPlanOwner{
+		TenantID: strings.TrimSpace(principal.TenantID), UserID: strings.TrimSpace(principal.UserID), ProductKey: productKey,
+	}, true
+}
+
+func parseOptionalInt64(w http.ResponseWriter, value, errorCode string) (int64, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, true
+	}
+	parsed, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, errorCode)
+		return 0, false
+	}
+	return parsed, true
+}
+
+func parseOptionalInt(w http.ResponseWriter, value, errorCode string) (int, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, true
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, errorCode)
+		return 0, false
+	}
+	return parsed, true
 }
 
 func (a *adapter) listDefinitions(w http.ResponseWriter, r *http.Request) {
@@ -570,6 +738,18 @@ func writeCommandResult(w http.ResponseWriter, value any, err error) {
 
 func writeServiceError(w http.ResponseWriter, err error) {
 	if err == nil {
+		return
+	}
+	if errors.Is(err, schedulersdk.ErrScheduledPlanInvalid) {
+		writeError(w, http.StatusBadRequest, "backend.scheduler.plan_invalid")
+		return
+	}
+	if errors.Is(err, schedulersdk.ErrScheduledPlanConflict) {
+		writeError(w, http.StatusConflict, "backend.scheduler.plan_conflict")
+		return
+	}
+	if errors.Is(err, schedulersdk.ErrScheduledPlanNotFound) {
+		writeError(w, http.StatusNotFound, "backend.scheduler.plan_not_found")
 		return
 	}
 	if code := schedule.ValidationCode(err); code != "" {
