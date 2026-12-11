@@ -44,6 +44,27 @@ type bindingStub struct {
 }
 
 func (b *bindingStub) DefinitionRepository() persistence.DefinitionRepository { return b.repository }
+func (*bindingStub) CreateScheduledPlan(context.Context, schedulersdk.ScheduledPlanCreate) (schedulersdk.ScheduledPlanReceipt, error) {
+	return schedulersdk.ScheduledPlanReceipt{}, nil
+}
+func (*bindingStub) GetScheduledPlan(context.Context, schedulersdk.ScheduledPlanLookup) (schedulersdk.ScheduledPlan, error) {
+	return schedulersdk.ScheduledPlan{}, nil
+}
+func (*bindingStub) ListScheduledPlans(context.Context, schedulersdk.ScheduledPlanList) (schedulersdk.ScheduledPlanPage, error) {
+	return schedulersdk.ScheduledPlanPage{}, nil
+}
+func (*bindingStub) UpdateScheduledPlan(context.Context, schedulersdk.ScheduledPlanUpdate) (schedulersdk.ScheduledPlanReceipt, error) {
+	return schedulersdk.ScheduledPlanReceipt{}, nil
+}
+func (*bindingStub) PauseScheduledPlan(context.Context, schedulersdk.ScheduledPlanStatusChange) (schedulersdk.ScheduledPlanReceipt, error) {
+	return schedulersdk.ScheduledPlanReceipt{}, nil
+}
+func (*bindingStub) ResumeScheduledPlan(context.Context, schedulersdk.ScheduledPlanStatusChange) (schedulersdk.ScheduledPlanReceipt, error) {
+	return schedulersdk.ScheduledPlanReceipt{}, nil
+}
+func (*bindingStub) DeleteScheduledPlan(context.Context, schedulersdk.ScheduledPlanStatusChange) (schedulersdk.ScheduledPlanDeleteReceipt, error) {
+	return schedulersdk.ScheduledPlanDeleteReceipt{}, nil
+}
 func (*bindingStub) Preview(_ context.Context, _ schedulersdk.Schedule, after time.Time, count int) ([]time.Time, error) {
 	result := make([]time.Time, count)
 	for index := range result {
@@ -109,7 +130,7 @@ func TestAdapterPublishesAndImplementsEverySchedulerAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	routes := value.Routes()
-	if len(routes) != 13 {
+	if len(routes) != 20 {
 		t.Fatalf("routes=%d", len(routes))
 	}
 	actions, err := schedulersdk.SchedulerAuthorizationActions()
