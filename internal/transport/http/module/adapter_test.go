@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/domainry/domainry-foundation/modulehttp"
+	sharedoperation "github.com/domainry/domainry-foundation/operation"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
 	"github.com/domainry/domainry-scheduler-sdk/persistence"
 	schedulermodel "github.com/domainry/domainry-scheduler/internal/domain/scheduler/model"
@@ -210,6 +211,40 @@ func TestAdapterExecutesEverySchedulerCommandWithOperatorEvidence(t *testing.T) 
 	}
 	if binding.rescheduledAt.Format(time.RFC3339) != "2026-09-06T09:00:00Z" {
 		t.Fatalf("rescheduled=%s", binding.rescheduledAt)
+	}
+}
+
+type failedReceiptClaim struct {
+	*bindingStub
+	err error
+}
+
+func (s failedReceiptClaim) ClaimCommand(context.Context, schedulermodel.CommandReceipt) (schedulermodel.CommandReceipt, bool, error) {
+	return schedulermodel.CommandReceipt{}, false, s.err
+}
+
+func TestCommandClaimFailureNeverRunsTarget(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{fmt.Errorf("claim: %w", sharedoperation.ErrIdempotencyConflict), http.StatusConflict, "backend.scheduler.idempotency_conflict"},
+		{context.DeadlineExceeded, http.StatusServiceUnavailable, "backend.scheduler.idempotency_unavailable"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			binding := schedulerBindingFixture()
+			value, err := NewAdapter(binding, failedReceiptClaim{binding, tc.err})
+			if err != nil {
+				t.Fatal(err)
+			}
+			response := serve(value, http.MethodPost, "/scheduler/definitions/daily/run", "", map[string]string{
+				"X-Operation-Reason": "operator requested", "Idempotency-Key": "manual-run-01",
+			})
+			if response.Code != tc.status || !strings.Contains(response.Body.String(), tc.code) || binding.triggerCalls != 0 {
+				t.Fatalf("response=%d %s calls=%d", response.Code, response.Body.String(), binding.triggerCalls)
+			}
+		})
 	}
 }
 

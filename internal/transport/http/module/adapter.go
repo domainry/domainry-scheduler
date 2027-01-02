@@ -16,6 +16,7 @@ import (
 
 	"github.com/domainry/domainry-foundation/httpresponse"
 	"github.com/domainry/domainry-foundation/modulehttp"
+	sharedoperation "github.com/domainry/domainry-foundation/operation"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
 	"github.com/domainry/domainry-scheduler-sdk/authoring"
@@ -139,6 +140,10 @@ func (a *adapter) withCommandReceipt(actionKey string, next http.HandlerFunc) ht
 		resourceKey := strings.TrimSpace(r.URL.Path)
 		claim := schedulermodel.CommandReceipt{IdempotencyKey: idempotencyKey, ActionKey: actionKey, ResourceKey: resourceKey, RequestHash: requestHash}
 		receipt, claimed, err := a.receipts.ClaimCommand(r.Context(), claim)
+		if errors.Is(err, sharedoperation.ErrIdempotencyConflict) {
+			writeError(w, http.StatusConflict, "backend.scheduler.idempotency_conflict")
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "backend.scheduler.idempotency_unavailable")
 			return
